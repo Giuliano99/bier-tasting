@@ -1,0 +1,303 @@
+let token = localStorage.getItem('token') || '';
+let state = null;
+let me = null;          // eigene Eingaben; lokal führend, solange ungespeichert
+let tab = 'guess';
+let current = 1;        // gerade gezeigtes Glas
+let edits = 0;          // zählt lokale Änderungen
+let saved = 0;          // bis zu welcher Änderung gespeichert ist
+let busy = false;
+let drawn = '';
+
+const beerName = (id) => (state.beers.find((b) => b.id === id) || {}).name;
+const glasses = () => state.beers.map((_, i) => i + 1);
+
+// --- Abgleich mit dem Server ---
+
+async function sync() {
+  if (busy) return;
+  busy = true;
+  try {
+    if (saved < edits) {
+      const upTo = edits;
+      try {
+        await api('/api/me', { body: me, headers: { 'X-Token': token } });
+      } catch (err) {
+        // Phase vorbei oder abgemeldet: Serverstand übernehmen
+        if (!err.status) throw err;
+      }
+      saved = upTo;
+    }
+    const next = await api('/api/state', { headers: { 'X-Token': token } });
+    takeTimer(next.timer);
+    // Neues Glas gestartet: alle springen dorthin
+    const glassStarted = next.timer.glass > 0 && (!state || state.timer.glass !== next.timer.glass);
+    if (glassStarted) {
+      current = next.timer.glass;
+      tab = 'guess';
+    }
+    const phaseChanged = !state || glassStarted || state.phase !== next.phase || !state.me !== !next.me
+      || (next.reveal && JSON.stringify(next.reveal) !== JSON.stringify(state.reveal));
+    state = next;
+    if (saved === edits) me = next.me; // sonst gingen neuere Eingaben verloren
+    if (state.beers.length && current > state.beers.length) current = 1;
+    setStatus('');
+    const signature = JSON.stringify([state, me]);
+    if (phaseChanged || (signature !== drawn && !isTyping())) {
+      if (phaseChanged) scrollTo(0, 0);
+      render();
+    }
+  } catch (err) {
+    setStatus(err.message);
+    if (!state) draw('<div class="center"><p>Verbinde …</p></div>');
+  } finally {
+    busy = false;
+  }
+  if (saved < edits && $('#status').hidden) sync();
+}
+
+function changed(redraw = true) {
+  edits += 1;
+  if (redraw) render();
+  sync();
+}
+
+// --- Ansichten ---
+
+function render() {
+  drawn = JSON.stringify([state, me]);
+  if (state.phase === 'revealed') draw(resultsView());
+  else if (state.phase === 'revealing') draw(revealView());
+  else if (!me) draw(joinView());
+  else if (state.phase === 'setup') draw(lobbyView());
+  else draw(tab === 'guess' ? guessView() : rankView());
+  tick();
+}
+
+const joinView = () => `
+  <form class="center" data-form="join">
+    ${glass('?', 0.9)}
+    <h1>Bier-Tasting</h1>
+    <p>Welches Bier ist in welchem Glas, und welches schmeckt dir am besten?</p>
+    <label for="name">Dein Name</label>
+    <input id="name" maxlength="24" autocomplete="given-name" required>
+    <p class="error" id="error" role="alert"></p>
+    <button class="primary">Mitspielen</button>
+  </form>`;
+
+const lobbyView = () => `
+  <div class="center">
+    ${glass('', 0.5)}
+    <h1>Hallo ${esc(me.name)}!</h1>
+    <p>Gleich geht es los. Sobald die Spielleitung startet, siehst du hier das erste Glas.</p>
+    <p class="chips">${state.players.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</p>
+  </div>`;
+
+function header() {
+  const n = state.beers.length;
+  const guessed = Object.keys(me.guesses).length;
+  const done = guessed === n && me.ranking.length === n;
+  return `${timerView()}
+  <header class="top">
+    <h1>${tab === 'guess' ? 'Welches Bier ist es?' : 'Deine Rangliste'}</h1>
+    <p>${done ? 'Alles ausgefüllt. Bis zur Auflösung kannst du noch ändern.' : tab === 'guess'
+      ? 'Probiert die Gläser der Reihe nach.' : 'Tippe die Gläser an, das beste zuerst.'}</p>
+  </header>`;
+}
+
+function tabs() {
+  const n = state.beers.length;
+  const item = (id, label, count) => `
+    <button id="tab-${id}" data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''}>
+      ${label}<span>${count} von ${n}</span></button>`;
+  return `<nav class="tabs">
+    ${item('guess', 'Raten', Object.keys(me.guesses).length)}
+    ${item('rank', 'Rangliste', me.ranking.length)}</nav>`;
+}
+
+function guessView() {
+  const usedIn = (id) => glasses().find((g) => me.guesses[g] === id);
+  const last = current === state.beers.length;
+  return `${header()}
+  <div class="shelf">${glasses().map((g) => `
+    <button id="glass-${g}" data-glass="${g}" ${g === current ? 'aria-current="true"' : ''}
+      aria-label="Glas ${g}${me.guesses[g] ? ', dein Tipp: ' + esc(beerName(me.guesses[g])) : ', noch kein Tipp'}">
+      ${glass(g, me.guesses[g] ? 0.9 : 0)}</button>`).join('')}
+  </div>
+  <section class="card">
+    <h2>Glas ${current}</h2>
+    <div class="options">${state.beers.map((b) => {
+      const g = usedIn(b.id);
+      return `<button id="beer-${b.id}" data-beer="${b.id}" aria-pressed="${g === current}">
+        <span>${esc(b.name)}</span>${g && g !== current ? `<small>Glas ${g}</small>` : ''}</button>`;
+    }).join('')}</div>
+    <label for="note">Notiz für dich</label>
+    <textarea id="note" rows="2" maxlength="300" placeholder="malzig, leicht süß">${esc(me.notes[current] || '')}</textarea>
+    <button class="primary" id="next" data-next>${last ? 'Weiter zur Rangliste' : `Weiter zu Glas ${current + 1}`}</button>
+  </section>${tabs()}`;
+}
+
+function rankView() {
+  const open = glasses().filter((g) => !me.ranking.includes(g));
+  const hint = (g) => [beerName(me.guesses[g]), me.notes[g]].filter(Boolean).map(esc).join(' · ');
+  return `${header()}
+  ${open.length ? `<div class="shelf">${open.map((g) => `
+    <button id="pick-${g}" data-pick="${g}" aria-label="Glas ${g} auf Platz ${me.ranking.length + 1} setzen">${glass(g)}</button>`).join('')}
+  </div>` : ''}
+  <ol class="ranking">${me.ranking.map((g, i) => `
+    <li>
+      <b class="place">${i + 1}</b>${glass(g)}
+      <div><strong>Glas ${g}</strong><small>${hint(g) || 'Noch kein Tipp'}</small></div>
+      <button class="icon" id="up-${g}" data-move="${g}" data-by="-1" ${i ? '' : 'disabled'} aria-label="Glas ${g} nach oben">↑</button>
+      <button class="icon" id="down-${g}" data-move="${g}" data-by="1" ${i < me.ranking.length - 1 ? '' : 'disabled'} aria-label="Glas ${g} nach unten">↓</button>
+      <button class="icon" id="out-${g}" data-unpick="${g}" aria-label="Glas ${g} entfernen">×</button>
+    </li>`).join('')}
+    ${open.map((_, i) => `<li class="empty"><b class="place">${me.ranking.length + i + 1}</b><div>frei</div></li>`).join('')}
+  </ol>${tabs()}`;
+}
+
+const average = (b) => b.average.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+
+const guessersCard = (guessers, n) => `
+  <section class="card">
+      <h2>Beste Biernasen</h2>
+      <ol class="results">${guessers.map((p) => `
+        <li class="${me && me.name === p.name ? 'mine' : ''}">
+          <b class="place">${p.place}</b>
+          <div class="line"><strong>${esc(p.name)}</strong><span>${p.correct} von ${n} richtig</span></div>
+        </li>`).join('')}</ol>
+    </section>`;
+
+function revealView() {
+  const { total, beers, guessers } = state.reveal;
+  if (!beers.length) {
+    return `<div class="center">${glass('?', 0.9)}<h1>Die Auflösung beginnt</h1>
+      <p>Glas für Glas erfahrt ihr, welches Bier drin war.</p></div>`;
+  }
+  const revealed = (list) => `<section class="card"><h2>${guessers ? 'Das war in den Gläsern' : 'Schon aufgedeckt'}</h2>
+    <ol class="results">${list.map((x) => `
+      <li><b class="place">${x.glass}</b><div><strong>${esc(x.name)}</strong></div></li>`).join('')}</ol></section>`;
+  if (guessers) {
+    const best = guessers.filter((p) => p.place === 1 && p.correct);
+    return `
+    <header class="winner reveal">
+      <p>${best.length > 1 ? 'Die besten Biernasen' : 'Die beste Biernase'}</p>
+      <h1>${best.length ? best.map((p) => esc(p.name)).join(' & ') : 'Niemand lag richtig'}</h1>
+    </header>
+    ${guessersCard(guessers, total)}${revealed(beers)}`;
+  }
+  const b = beers[beers.length - 1];
+  const guess = me && beerName(me.guesses[b.glass]);
+  const hit = guess === b.name;
+  return `
+  <header class="winner reveal">
+    <p>Bier ${beers.length} von ${total}</p>
+    ${glass(b.glass)}
+    <p>In Glas ${b.glass} war</p>
+    <h1>${esc(b.name)}</h1>
+  </header>
+  <section class="card">
+    ${me ? `<p class="${hit ? 'hit' : 'miss'}"><strong>${hit ? '✓ Du lagst richtig!' : guess ? `× Dein Tipp war ${esc(guess)}` : '× Du hattest keinen Tipp'}</strong></p>` : ''}
+    <h2>Richtig geraten</h2>
+    ${b.recognized_by.length ? `<p class="chips">${b.recognized_by.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</p>`
+      : '<p class="muted">Niemand hat dieses Bier erkannt.</p>'}
+  </section>
+  ${beers.length > 1 ? revealed(beers.slice(0, -1)) : ''}`;
+}
+
+function resultsView() {
+  const r = state.results;
+  const n = r.beers.length;
+  const people = r.guessers.length;
+  const winners = r.beers.filter((b) => b.place === 1);
+  return `
+  ${r.rankings ? `<header class="winner">
+    ${glass(winners.length === 1 ? winners[0].glass : 1)}
+    <p>${winners.length > 1 ? 'Gleichstand! Eure Lieblingsbiere' : 'Euer Lieblingsbier'}</p>
+    <h1>${winners.map((b) => esc(b.name)).join(' & ')}</h1>
+  </header>` : '<header class="top"><h1>Auflösung</h1><p>Niemand hat eine vollständige Rangliste abgegeben.</p></header>'}
+  <section class="card">
+    <h2>So hat es geschmeckt</h2>
+    ${r.rankings ? '<p class="muted">Durchschnittlicher Platz aus allen vollständigen Ranglisten, 1 ist der beste.</p>' : ''}
+    <ol class="results">${r.beers.map((b) => `
+      <li>
+        <b class="place">${r.rankings ? b.place : '–'}</b>
+        <div>
+          <div class="line"><strong>${esc(b.name)}</strong>${r.rankings ? `<span>Ø ${average(b)}</span>` : ''}</div>
+          ${r.rankings ? `<div class="bar"><i style="width:${((n - b.average + 1) / n) * 100}%"></i></div>` : ''}
+          <small>Glas ${b.glass} · ${b.recognized_by.length} von ${people} lagen richtig${b.firsts ? ` · ${b.firsts}× Platz 1` : ''}</small>
+        </div>
+      </li>`).join('')}</ol>
+  </section>
+  ${guessersCard(r.guessers, n)}
+  ${me ? `<section class="card">
+    <h2>Deine Tipps</h2>
+    <ol class="results">${Object.keys(r.solution).map((g) => {
+      const hit = me.guesses[g] === r.solution[g];
+      return `<li><b class="place ${hit ? 'hit' : 'miss'}" aria-label="${hit ? 'richtig' : 'falsch'}">${hit ? '✓' : '×'}</b>
+        <div><strong>Glas ${g}: ${esc(beerName(r.solution[g]))}</strong>
+        ${hit ? '' : `<small>Dein Tipp: ${esc(beerName(me.guesses[g]) || 'keiner')}</small>`}
+        ${me.notes[g] ? `<small>Notiz: ${esc(me.notes[g])}</small>` : ''}</div></li>`;
+    }).join('')}</ol>
+  </section>` : ''}`;
+}
+
+// --- Bedienung ---
+
+app.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const d = button.dataset;
+  if (d.tab) {
+    tab = d.tab;
+    render();
+    scrollTo(0, 0);
+  } else if (d.glass) {
+    current = Number(d.glass);
+    render();
+  } else if ('next' in d) {
+    if (current < state.beers.length) current += 1;
+    else tab = 'rank';
+    render();
+    scrollTo(0, 0);
+  } else if (d.beer) {
+    const wasHere = me.guesses[current] === d.beer;
+    for (const g of glasses()) if (me.guesses[g] === d.beer) delete me.guesses[g];
+    if (!wasHere) me.guesses[current] = d.beer;
+    changed();
+  } else if (d.pick) {
+    me.ranking.push(Number(d.pick));
+    changed();
+  } else if (d.unpick) {
+    me.ranking = me.ranking.filter((g) => g !== Number(d.unpick));
+    changed();
+  } else if (d.move) {
+    const from = me.ranking.indexOf(Number(d.move));
+    const to = from + Number(d.by);
+    [me.ranking[from], me.ranking[to]] = [me.ranking[to], me.ranking[from]];
+    changed();
+  }
+});
+
+let noteTimer;
+app.addEventListener('input', (event) => {
+  if (event.target.id !== 'note') return;
+  me.notes[current] = event.target.value;
+  edits += 1;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(sync, 600);
+});
+
+app.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    token = (await api('/api/join', { body: { name: $('#name').value } })).token;
+    localStorage.setItem('token', token);
+    sync();
+  } catch (err) {
+    $('#error').textContent = err.message;
+  }
+});
+
+sync();
+setInterval(sync, 2500);
+document.addEventListener('visibilitychange', () => document.hidden || sync());
