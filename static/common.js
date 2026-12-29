@@ -17,7 +17,7 @@ async function api(path, { body, headers = {} } = {}) {
     if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
     return data;
   } catch (err) {
-    if (!err.status) err.message = 'Keine Verbindung. Bist du im richtigen WLAN?';
+    if (!err.status) err.message = 'Keine Verbindung zum Server. Neuer Versuch läuft …';
     throw err;
   } finally {
     clearTimeout(timer);

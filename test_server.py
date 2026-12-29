@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import ApiError, Tasting
+from server import PIN_ATTEMPTS, ApiError, PinGuard, Tasting, client_address, join_url
 
 
 class TastingTest(unittest.TestCase):
@@ -111,6 +111,28 @@ class TastingTest(unittest.TestCase):
     def test_survives_restart(self):
         self.t.update_me(self.anna, {"ranking": [2]})
         self.assertEqual(Tasting(self.path).player_state(self.anna)["me"]["ranking"], [2])
+
+
+class PublicAccessTest(unittest.TestCase):
+    def test_pin_guard_blocks_only_the_guessing_address(self):
+        guard = PinGuard()
+        for _ in range(PIN_ATTEMPTS):
+            with self.assertRaises(ApiError) as error:
+                guard.check("a", "falsch", "1234")
+            self.assertEqual(error.exception.status, 403)
+        with self.assertRaises(ApiError) as error:
+            guard.check("a", "1234", "1234")
+        self.assertEqual(error.exception.status, 429)
+        guard.check("b", "1234", "1234")
+
+    def test_client_address(self):
+        self.assertEqual(client_address("127.0.0.1", "203.0.113.5"), "203.0.113.5")
+        self.assertEqual(client_address("192.168.0.9", "203.0.113.5"), "192.168.0.9")  # gefälschter Header
+        self.assertEqual(client_address("127.0.0.1", "2001:db8::1"), client_address("127.0.0.1", "2001:db8::2"))
+
+    def test_join_url(self):
+        self.assertEqual(join_url("bier.gg-apps.de", "https"), "https://bier.gg-apps.de/")
+        self.assertEqual(join_url("192.168.0.9:8080"), "http://192.168.0.9:8080/")
 
 
 if __name__ == "__main__":

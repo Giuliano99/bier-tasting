@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bier-Tasting-Server. Braucht nur Python 3.7+ und keine weiteren Pakete."""
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -26,6 +27,8 @@ MAX_BODY = 50000
 MAX_BEERS = 12
 MAX_PLAYERS = 40
 MINUTES_PER_BEER = 6
+PIN_ATTEMPTS = 10       # so viele falsche PINs pro Adresse ...
+PIN_BLOCK_SECONDS = 900  # ... innerhalb dieser Zeit, danach ist so lange gesperrt
 
 
 class ApiError(Exception):
@@ -308,15 +311,49 @@ def lan_ip():
             return "127.0.0.1"
 
 
-def join_url(host_header):
+def join_url(host_header, scheme="http"):
     """Einladungslink. localhost und .local werden zur IP, da nicht jedes Handy .local kennt."""
     name, _, port = host_header.partition(":")
     if name in ("", "localhost", "127.0.0.1") or name.endswith(".local"):
         name = lan_ip()
-    return "http://%s%s/" % (name, ":" + port if port else "")
+    return "%s://%s%s/" % (scheme, name, ":" + port if port else "")
+
+
+class PinGuard:
+    """Bremst das Durchprobieren der PIN pro Adresse."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.failures = {}  # Adresse -> (Fehlversuche, Ablaufzeit)
+
+    def check(self, address, given, pin):
+        now = time.monotonic()
+        with self.lock:
+            self.failures = {a: f for a, f in self.failures.items() if f[1] > now}
+            count = self.failures.get(address, (0, 0))[0]
+            if count >= PIN_ATTEMPTS:
+                raise ApiError(429, "Zu viele falsche PINs. Versuche es in einer Viertelstunde noch einmal.")
+            if hmac.compare_digest(given.encode("utf-8", "replace"), pin.encode("utf-8")):
+                self.failures.pop(address, None)
+                return
+            self.failures[address] = (count + 1, now + PIN_BLOCK_SECONDS)
+        raise ApiError(403, "Die PIN stimmt nicht.")
+
+
+def client_address(peer, forwarded):
+    """Absender einer Anfrage. Dem Cloudflare-Header wird nur vom lokalen Tunnel geglaubt."""
+    try:
+        address = ipaddress.ip_address(forwarded if forwarded and peer == "127.0.0.1" else peer)
+    except ValueError:
+        return peer
+    if address.version == 6:  # Ein Anschluss hat ein ganzes /64-Netz
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
 
 
 def make_handler(tasting):
+    guard = PinGuard()
+
     class Handler(BaseHTTPRequestHandler):
         timeout = 15
 
@@ -329,6 +366,8 @@ def make_handler(tasting):
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-cache")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Robots-Tag", "noindex")
             self.end_headers()
             self.wfile.write(content)
 
@@ -345,17 +384,16 @@ def make_handler(tasting):
             return data
 
         def check_pin(self):
-            given = self.headers.get("X-Pin", "").encode("utf-8", "replace")
-            if not hmac.compare_digest(given, tasting.data["pin"].encode("utf-8")):
-                time.sleep(0.5)
-                raise ApiError(403, "Die PIN stimmt nicht.")
+            address = client_address(self.client_address[0], self.headers.get("CF-Connecting-IP"))
+            guard.check(address, self.headers.get("X-Pin", ""), tasting.data["pin"])
 
         def api(self, method, path):
             token = self.headers.get("X-Token", "")
             if path.startswith("/api/host"):
                 self.check_pin()
                 if (method, path) == ("GET", "/api/host/invite"):
-                    url = join_url(self.headers.get("Host", ""))
+                    scheme = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
+                    url = join_url(self.headers.get("Host", ""), scheme)
                     return {"url": url, "qr": qr.svg(url)}
                 body = self.body() if method == "POST" else None
                 with tasting.lock:

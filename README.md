@@ -32,7 +32,17 @@ sudo systemctl enable --now bier-tasting
 journalctl -u bier-tasting   # zeigt Links und PIN
 ```
 
-Alle Handys müssen im selben WLAN sein wie der Pi. In Gastnetzen dürfen sich Geräte oft nicht gegenseitig erreichen. Die App ist für das Heimnetz gedacht und sollte nicht ungeschützt ins Internet gestellt werden.
+Alle Handys müssen im selben WLAN sein wie der Pi. In Gastnetzen dürfen sich Geräte oft nicht gegenseitig erreichen.
+
+## Im Internet über Cloudflare
+
+```sh
+sudo bash deploy/setup-tunnel.sh   # eigener Tunnel für bier.gg-apps.de
+```
+
+Das Skript braucht Docker und ein Cloudflare-Zertifikat für die Domain. Der Tunnel leitet auf Port 8080 des Pi. Wer die Adresse kennt, kann mitspielen; die Spielleitung ist durch die PIN geschützt, nach 10 falschen Versuchen wird die Adresse für 15 Minuten gesperrt. Der QR-Code zeigt immer die Adresse, über die die Spielleitung die Seite geöffnet hat.
+
+Den Tunnel abschalten: `docker compose -f /srv/bier-tasting/compose.yaml down`
 
 ## Einstellungen
 
