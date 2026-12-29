@@ -11,7 +11,7 @@ class TastingTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.path = Path(self.dir.name) / "t.json"
-        self.t = Tasting(self.path, "1234")
+        self.t = Tasting(self.path, "1234", 360)
         self.t.host_action("beers", {"beers": [
             {"id": "zzzz", "name": "Zwickl"}, {"id": "aaaa", "name": "Alt"}, {"id": "pppp", "name": "Pils"}]})
         self.t.host_action("phase", {"phase": "tasting"})

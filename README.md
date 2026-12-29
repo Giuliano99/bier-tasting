@@ -15,7 +15,7 @@ Die Ausgabe zeigt den Link zum Mitspielen, den Link zur Spielleitung (`/host`) u
 ## Ablauf
 
 1. Unter `/host` die Biere eintragen. Die Mitspieler scannen dort den QR-Code und geben ihren Namen ein.
-2. „Tasting starten“ und dann jedes Glas einzeln starten. Pro Bier läuft auf allen Handys ein Timer von 6 Minuten, den die Spielleitung pausieren kann. Ist die Zeit um, startet sie das nächste Glas. Alle raten und sortieren, Änderungen sind bis zur Auflösung möglich.
+2. „Tasting starten“ und dann jedes Glas einzeln starten. Pro Bier läuft auf allen Handys ein Timer von 10 Minuten, den die Spielleitung pausieren kann. Ist die Zeit um, startet sie das nächste Glas. Alle raten und sortieren, Änderungen sind bis zur Auflösung möglich.
 3. Unter „Auflösung“ jedem Glas das richtige Bier zuordnen und die Auflösung starten. Die Spielleitung deckt zuerst Glas für Glas auf, welches Bier drin war, zeigt dann, wer am besten geraten hat, und zum Schluss die Lieblingsbiere.
 
 Die Geschmacks-Rangliste ergibt sich aus dem durchschnittlichen Platz. Nur vollständige Ranglisten zählen. Bei Gleichstand teilen sich Biere oder Personen den Platz.
@@ -50,7 +50,7 @@ Den Tunnel abschalten: `docker compose -f /srv/bier-tasting/compose.yaml down`
 | --- | --- | --- |
 | `PORT` | `8080` | Port des Servers |
 | `HOST_PIN` | zufällig | PIN der Spielleitung |
-| `MINUTES_PER_BEER` | `6` | Minuten pro Bier |
+| `MINUTES_PER_BEER` | `10` | Minuten pro Bier |
 | `DATA_FILE` | `data/tasting.json` | Spielstand, übersteht Neustarts |
 
 ## Tests

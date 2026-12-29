@@ -26,7 +26,7 @@ STATIC = {
 MAX_BODY = 50000
 MAX_BEERS = 12
 MAX_PLAYERS = 40
-MINUTES_PER_BEER = 6
+MINUTES_PER_BEER = 10
 PIN_ATTEMPTS = 10       # so viele falsche PINs pro Adresse ...
 PIN_BLOCK_SECONDS = 900  # ... innerhalb dieser Zeit, danach ist so lange gesperrt
 
