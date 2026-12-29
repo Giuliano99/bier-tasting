@@ -416,6 +416,13 @@ def make_handler(tasting):
 
         def handle_request(self, method):
             path = self.path.split("?")[0]
+            # Den Header setzt nur Cloudflare; im WLAN bleibt es bei http
+            if self.headers.get("X-Forwarded-Proto") == "http" and path in STATIC:
+                self.send_response(301)
+                self.send_header("Location", "https://%s%s" % (self.headers.get("Host", ""), path))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
             if method == "GET" and path in STATIC:
                 name, mime = STATIC[path]
                 return self.send(200, (ROOT / "static" / name).read_bytes(), mime)
