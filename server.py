@@ -27,6 +27,7 @@ MAX_BODY = 50000
 MAX_BEERS = 12
 MAX_PLAYERS = 40
 MINUTES_PER_BEER = 10
+BEER_COUNT = 6  # so viele Felder stehen beim Vorbereiten bereit
 PIN_ATTEMPTS = 10       # so viele falsche PINs pro Adresse ...
 PIN_BLOCK_SECONDS = 900  # ... innerhalb dieser Zeit, danach ist so lange gesperrt
 
@@ -52,7 +53,8 @@ def with_places(rows, key):
 class Tasting:
     """Kompletter Spielstand; jede Änderung wird sofort auf die Platte geschrieben."""
 
-    def __init__(self, path, pin=None, glass_seconds=MINUTES_PER_BEER * 60):
+    def __init__(self, path, pin=None, glass_seconds=MINUTES_PER_BEER * 60, beer_count=BEER_COUNT):
+        self.beer_count = beer_count
         self.glass_seconds = glass_seconds
         self.path = Path(path)
         self.lock = threading.RLock()
@@ -215,6 +217,7 @@ class Tasting:
         return {
             "phase": d["phase"],
             "timer": self.timer_state(),
+            "beer_count": self.beer_count,
             "beers": d["beers"],
             "solution": d["solution"],
             "reveal": self.reveal() if d["phase"] == "revealing" else None,
@@ -447,7 +450,8 @@ def main():
     port = int(os.environ.get("PORT", "8080"))
     data_file = os.environ.get("DATA_FILE", str(ROOT / "data" / "tasting.json"))
     minutes = float(os.environ.get("MINUTES_PER_BEER", MINUTES_PER_BEER))
-    tasting = Tasting(data_file, os.environ.get("HOST_PIN"), minutes * 60)
+    tasting = Tasting(data_file, os.environ.get("HOST_PIN"), minutes * 60,
+                      int(os.environ.get("BEER_COUNT", BEER_COUNT)))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(tasting))
     url = join_url("localhost:%d" % port)
     print("Mitspielen:    %s" % url)

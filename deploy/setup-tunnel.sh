@@ -3,7 +3,8 @@
 #   sudo bash deploy/setup-tunnel.sh
 set -euo pipefail
 
-hostname="${BIER_HOSTNAME:-bier.gg-apps.de}"
+# Adresse=Port je Tasting
+sites=(bier.gg-apps.de=8080 bier2.gg-apps.de=8081)
 tunnel_name="bier-tasting"
 root="/srv/bier-tasting"
 cf_dir="$root/cloudflared"
@@ -35,17 +36,21 @@ if [[ ! -f "$cf_dir/credentials.json" ]]; then
 fi
 tunnel_id="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["TunnelID"])' "$cf_dir/credentials.json")"
 
-# Bricht ab, falls die Adresse schon anders vergeben ist
-cf route dns "$tunnel_id" "$hostname"
+# Bricht ab, falls eine Adresse schon anders vergeben ist
+for site in "${sites[@]}"; do
+  cf route dns "$tunnel_id" "${site%=*}"
+done
 
-cat > "$cf_dir/config.yml" <<EOF
-tunnel: $tunnel_id
-credentials-file: /etc/cloudflared/credentials.json
-ingress:
-  - hostname: $hostname
-    service: http://127.0.0.1:8080
-  - service: http_status:404
-EOF
+{
+  echo "tunnel: $tunnel_id"
+  echo "credentials-file: /etc/cloudflared/credentials.json"
+  echo "ingress:"
+  for site in "${sites[@]}"; do
+    echo "  - hostname: ${site%=*}"
+    echo "    service: http://127.0.0.1:${site#*=}"
+  done
+  echo "  - service: http_status:404"
+} > "$cf_dir/config.yml"
 chown -R 65532:65532 "$cf_dir"  # Benutzer im cloudflared-Image
 chmod 700 "$cf_dir"
 chmod 400 "$cf_dir/credentials.json"
@@ -61,5 +66,6 @@ services:
     volumes:
       - $cf_dir:/etc/cloudflared:ro
 EOF
-docker compose -f "$root/compose.yaml" up -d
-echo "Fertig. In ein bis zwei Minuten erreichbar: https://$hostname"
+docker compose -f "$root/compose.yaml" up -d --force-recreate
+echo "Fertig. In ein bis zwei Minuten erreichbar:"
+printf 'https://%s\n' "${sites[@]%=*}"

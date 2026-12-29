@@ -1,0 +1,19 @@
+# Pfad und Benutzer anpassen, falls das Repo nicht unter /home/pi/bier-tasting liegt.
+[Unit]
+Description=Bier-Tasting 2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/bier-tasting
+ExecStart=/usr/bin/python3 server.py
+Environment=PORT=8081
+Environment=DATA_FILE=/home/pi/bier-tasting/data/tasting-2.json
+Environment=BEER_COUNT=5
+# Feste PIN statt der zufällig erzeugten:
+# Environment=HOST_PIN=123456
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -34,13 +34,17 @@ journalctl -u bier-tasting   # zeigt Links und PIN
 
 Alle Handys müssen im selben WLAN sein wie der Pi. In Gastnetzen dürfen sich Geräte oft nicht gegenseitig erreichen.
 
+## Zweites Tasting parallel
+
+`deploy/bier-tasting-2.service` startet eine zweite, unabhängige Instanz mit 5 Bieren auf Port 8081. Sie hat einen eigenen Spielstand (`data/tasting-2.json`) und wird genauso eingerichtet wie der erste Dienst. Nach einem Update beide neu starten: `sudo systemctl restart bier-tasting bier-tasting-2`
+
 ## Im Internet über Cloudflare
 
 ```sh
-sudo bash deploy/setup-tunnel.sh   # eigener Tunnel für bier.gg-apps.de
+sudo bash deploy/setup-tunnel.sh   # Tunnel für bier.gg-apps.de und bier2.gg-apps.de
 ```
 
-Das Skript braucht Docker und ein Cloudflare-Zertifikat für die Domain. Der Tunnel leitet auf Port 8080 des Pi. Wer die Adresse kennt, kann mitspielen; die Spielleitung ist durch die PIN geschützt, nach 10 falschen Versuchen wird die Adresse für 15 Minuten gesperrt. Der QR-Code zeigt immer die Adresse, über die die Spielleitung die Seite geöffnet hat.
+Das Skript braucht Docker und ein Cloudflare-Zertifikat für die Domain. Der Tunnel leitet `bier` auf Port 8080 und `bier2` auf Port 8081 des Pi. Wer die Adresse kennt, kann mitspielen; die Spielleitung ist durch die PIN geschützt, nach 10 falschen Versuchen wird die Adresse für 15 Minuten gesperrt. Der QR-Code zeigt immer die Adresse, über die die Spielleitung die Seite geöffnet hat.
 
 Den Tunnel abschalten: `docker compose -f /srv/bier-tasting/compose.yaml down`
 
@@ -51,6 +55,7 @@ Den Tunnel abschalten: `docker compose -f /srv/bier-tasting/compose.yaml down`
 | `PORT` | `8080` | Port des Servers |
 | `HOST_PIN` | zufällig | PIN der Spielleitung |
 | `MINUTES_PER_BEER` | `10` | Minuten pro Bier |
+| `BEER_COUNT` | `6` | Vorbereitete Bierfelder, mehr oder weniger Biere sind möglich |
 | `DATA_FILE` | `data/tasting.json` | Spielstand, übersteht Neustarts |
 
 ## Tests

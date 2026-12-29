@@ -17,7 +17,7 @@ function accept(next, force = false) {
   state = next;
   if (phaseChanged && state.phase === 'setup') {
     draft = state.beers.map((b) => ({ ...b }));
-    while (draft.length < 6) draft.push(newBeer());
+    while (draft.length < state.beer_count) draft.push(newBeer());
   }
   if (!phaseChanged && !force && JSON.stringify(state) === drawn) return;
   // Beim Ausfüllen nur die Mitspielerliste erneuern, damit Eingabe und Auswahl offen bleiben
