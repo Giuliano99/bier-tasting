@@ -155,9 +155,18 @@ class Tasting:
         results = self.results()
         total, step = len(results["beers"]), self.data["step"]
         beers = sorted(results["beers"], key=lambda b: b["glass"])[:step]
+        names = {b["id"]: b["name"] for b in self.data["beers"]}
         return {
             "total": total,
-            "beers": [{k: b[k] for k in ("glass", "name", "recognized_by")} for b in beers],
+            "beers": [{
+                "glass": b["glass"],
+                "name": b["name"],
+                "tips": [{
+                    "name": p["name"],
+                    "guess": names.get(p["guesses"].get(str(b["glass"]))),
+                    "hit": p["name"] in b["recognized_by"],
+                } for p in self.data["players"].values()],
+            } for b in beers],
             "guessers": results["guessers"] if step > total else None,
         }
 

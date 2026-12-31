@@ -37,6 +37,8 @@ async function sync() {
     }
     const phaseChanged = !state || glassStarted || state.phase !== next.phase || !state.me !== !next.me
       || (next.reveal && JSON.stringify(next.reveal) !== JSON.stringify(state.reveal));
+    const newBeer = state && next.reveal
+      && next.reveal.beers.length > (state.reveal ? state.reveal.beers.length : 0);
     state = next;
     if (saved === edits) me = next.me; // sonst gingen neuere Eingaben verloren
     if (state.beers.length && current > state.beers.length) current = 1;
@@ -45,6 +47,7 @@ async function sync() {
     if (phaseChanged || (signature !== drawn && !isTyping())) {
       if (phaseChanged) scrollTo(0, 0);
       render();
+      if (newBeer) animateBoard();
     }
   } catch (err) {
     setStatus(err.message);
@@ -186,8 +189,6 @@ function revealView() {
     ${guessersCard(guessers, total)}${revealed(beers)}`;
   }
   const b = beers[beers.length - 1];
-  const guess = me && beerName(me.guesses[b.glass]);
-  const hit = guess === b.name;
   return `
   <header class="winner reveal">
     <p>Bier ${beers.length} von ${total}</p>
@@ -195,13 +196,70 @@ function revealView() {
     <p>In Glas ${b.glass} war</p>
     <h1>${esc(b.name)}</h1>
   </header>
-  <section class="card">
-    ${me ? `<p class="${hit ? 'hit' : 'miss'}"><strong>${hit ? '✓ Du lagst richtig!' : guess ? `× Dein Tipp war ${esc(guess)}` : '× Du hattest keinen Tipp'}</strong></p>` : ''}
-    <h2>Richtig geraten</h2>
-    ${b.recognized_by.length ? `<p class="chips">${b.recognized_by.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</p>`
-      : '<p class="muted">Niemand hat dieses Bier erkannt.</p>'}
-  </section>
+  ${boardCard(beers)}
   ${beers.length > 1 ? revealed(beers.slice(0, -1)) : ''}`;
+}
+
+// Zwischenstand beim Raten nach den übergebenen Bieren
+function standings(beers, players) {
+  const rows = players.map((name) => ({
+    name, points: beers.filter((b) => b.tips.some((t) => t.name === name && t.hit)).length,
+  }));
+  rows.sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'de'));
+  for (const row of rows) row.place = 1 + rows.filter((r) => r.points > row.points).length;
+  return rows;
+}
+
+function boardCard(beers) {
+  const { tips } = beers[beers.length - 1];
+  const players = tips.map((t) => t.name);
+  const before = standings(beers.slice(0, -1), players);
+  return `<section class="card">
+    <h2>Tipps und Zwischenstand</h2>
+    <ol class="board">${standings(beers, players).map((row) => {
+      const tip = tips.find((t) => t.name === row.name);
+      const from = before.findIndex((r) => r.name === row.name);
+      const old = before[from];
+      const moved = beers.length > 1 ? old.place - row.place : 0;
+      return `<li class="${tip.hit ? 'hit' : 'miss'} ${me && me.name === row.name ? 'mine' : ''}"
+          data-from="${from}" data-old-place="${old.place}" data-old-points="${old.points}">
+        <b class="place">${row.place}</b>
+        <div><strong>${esc(row.name)}</strong>
+          <small><i>${tip.hit ? '✓' : '×'}</i> ${esc(tip.guess || 'kein Tipp')}</small></div>
+        <span class="moved">${moved ? `${moved > 0 ? '▲' : '▼'} ${Math.abs(moved)}` : ''}</span>
+        <b class="points">${row.points}</b></li>`;
+    }).join('')}</ol>
+  </section>`;
+}
+
+// Gezeichnet ist schon der Endstand. Die Animation stellt den alten Stand her und läuft dann hin:
+// Tipps erscheinen einzeln, werden gewertet, danach rutschen die Zeilen auf ihre neuen Plätze.
+function animateBoard() {
+  const rows = [...document.querySelectorAll('.board li')];
+  if (!rows.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const tops = rows.map((row) => row.offsetTop);
+  const judge = 1300 + rows.length * 250;
+  const slide = judge + 1000;
+  rows.forEach((row, i) => {
+    const from = Number(row.dataset.from);
+    const place = row.querySelector('.place');
+    const points = row.querySelector('.points');
+    const final = [place.textContent, points.textContent];
+    place.textContent = row.dataset.oldPlace;
+    points.textContent = row.dataset.oldPoints;
+    row.classList.add('unseen', 'open', 'unmoved');
+    row.style.transform = `translateY(${tops[from] - tops[i]}px)`;
+    setTimeout(() => row.classList.remove('unseen'), 1000 + from * 250);
+    setTimeout(() => {
+      row.classList.remove('open');
+      points.textContent = final[1];
+    }, judge);
+    setTimeout(() => {
+      row.classList.remove('unmoved');
+      row.style.transform = '';
+      place.textContent = final[0];
+    }, slide);
+  });
 }
 
 function resultsView() {

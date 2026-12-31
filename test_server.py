@@ -53,7 +53,8 @@ class TastingTest(unittest.TestCase):
         self.assertNotIn("results", state)
         self.assertEqual(state["reveal"], {
             "total": 3, "guessers": None,
-            "beers": [{"glass": 1, "name": "Pils", "recognized_by": ["Anna"]}]})
+            "beers": [{"glass": 1, "name": "Pils", "tips": [
+                {"name": "Anna", "guess": "Pils", "hit": True}, {"name": "Ben", "guess": None, "hit": False}]}]})
         for step in (2, 3):
             self.t.host_action("step", {"step": step})
         self.assertIsNone(self.t.player_state(self.anna)["reveal"]["guessers"])
