@@ -17,6 +17,7 @@ import qr
 ROOT = Path(__file__).resolve().parent
 STATIC = {
     "/": ("index.html", "text/html"),
+    "/tv": ("index.html", "text/html"),
     "/host": ("host.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/common.js": ("common.js", "text/javascript"),
@@ -69,7 +70,7 @@ class Tasting:
     @staticmethod
     def _empty():
         # solution und guesses: Glasnummer (als Text) -> Bier-ID
-        # step: Schritt in der Phase "revealing"; ein Schritt pro Bier, danach die Ratewertung
+        # step: wie viele Biere in der Phase "revealing" schon aufgedeckt sind
         # timer: glass 0 = noch nicht gestartet; ends = Endzeitpunkt, bei Pause None und left = Restzeit
         return {"phase": "setup", "step": 0, "beers": [], "solution": {}, "players": {},
                 "timer": {"glass": 0, "ends": None, "left": 0}}
@@ -151,13 +152,12 @@ class Tasting:
         }
 
     def reveal(self):
-        """Stand der Auflösung: erst Glas für Glas, dann die Ratewertung. Die Geschmackswertung bleibt geheim."""
+        """Bisher aufgedeckte Gläser mit allen Tipps dazu. Die Geschmackswertung bleibt geheim."""
         results = self.results()
-        total, step = len(results["beers"]), self.data["step"]
-        beers = sorted(results["beers"], key=lambda b: b["glass"])[:step]
+        beers = sorted(results["beers"], key=lambda b: b["glass"])[:self.data["step"]]
         names = {b["id"]: b["name"] for b in self.data["beers"]}
         return {
-            "total": total,
+            "total": len(results["beers"]),
             "beers": [{
                 "glass": b["glass"],
                 "name": b["name"],
@@ -167,7 +167,6 @@ class Tasting:
                     "hit": p["name"] in b["recognized_by"],
                 } for p in self.data["players"].values()],
             } for b in beers],
-            "guessers": results["guessers"] if step > total else None,
         }
 
     # --- Mitspieler ---
@@ -272,7 +271,7 @@ class Tasting:
                 d["step"] = 0
             elif target == "revealed":
                 self.require_phase("revealing")
-                if d["step"] <= len(d["beers"]):
+                if d["step"] < len(d["beers"]):
                     raise ApiError(409, "Die Auflösung ist noch nicht fertig.")
             elif target == "setup":
                 self.require_phase("tasting")
@@ -298,7 +297,7 @@ class Tasting:
         elif action == "step":
             self.require_phase("revealing")
             # Der Client nennt das Ziel, damit ein Doppeltipp nichts überspringt
-            if body.get("step") == d["step"] + 1 and d["step"] <= len(d["beers"]):
+            if body.get("step") == d["step"] + 1 and d["step"] < len(d["beers"]):
                 d["step"] += 1
         elif action == "solution":
             self.require_phase("tasting")
@@ -401,12 +400,12 @@ def make_handler(tasting):
 
         def api(self, method, path):
             token = self.headers.get("X-Token", "")
+            if (method, path) == ("GET", "/api/invite"):
+                scheme = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
+                url = join_url(self.headers.get("Host", ""), scheme)
+                return {"url": url, "qr": qr.svg(url)}
             if path.startswith("/api/host"):
                 self.check_pin()
-                if (method, path) == ("GET", "/api/host/invite"):
-                    scheme = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
-                    url = join_url(self.headers.get("Host", ""), scheme)
-                    return {"url": url, "qr": qr.svg(url)}
                 body = self.body() if method == "POST" else None
                 with tasting.lock:
                     if (method, path) == ("GET", "/api/host"):

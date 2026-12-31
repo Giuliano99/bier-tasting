@@ -16,7 +16,9 @@ Die Ausgabe zeigt den Link zum Mitspielen, den Link zur Spielleitung (`/host`) u
 
 1. Unter `/host` die Biere eintragen. Die Mitspieler scannen dort den QR-Code und geben ihren Namen ein.
 2. „Tasting starten“ und dann jedes Glas einzeln starten. Pro Bier läuft auf allen Handys ein Timer von 10 Minuten, den die Spielleitung pausieren kann. Ist die Zeit um, startet sie das nächste Glas. Alle raten und sortieren, Änderungen sind bis zur Auflösung möglich.
-3. Unter „Auflösung“ jedem Glas das richtige Bier zuordnen und die Auflösung starten. Die Spielleitung deckt zuerst Glas für Glas auf, welches Bier drin war. Dabei sehen alle, wer was getippt hat und wie sich der Zwischenstand ändert. Sie zeigt dann, wer am besten geraten hat, und zum Schluss die Lieblingsbiere.
+3. Unter „Auflösung“ jedem Glas das richtige Bier zuordnen und die Auflösung starten. Die Spielleitung deckt zuerst Glas für Glas auf, welches Bier drin war. Dabei sehen alle, wer was getippt hat und wie sich der Zwischenstand ändert. Zum Schluss kommen die Lieblingsbiere und die Ratewertung.
+
+Für den Fernseher gibt es unter `/tv` eine reine Anzeige mit QR-Code, Timer, Zwischenstand und Ergebnis. Sie braucht keine Anmeldung und zählt nicht als Mitspieler.
 
 Die Geschmacks-Rangliste ergibt sich aus dem durchschnittlichen Platz. Nur vollständige Ranglisten zählen. Bei Gleichstand teilen sich Biere oder Personen den Platz.
 

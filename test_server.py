@@ -22,7 +22,7 @@ class TastingTest(unittest.TestCase):
     def reveal(self):
         self.t.host_action("solution", {"solution": self.solution})
         self.t.host_action("phase", {"phase": "revealing"})
-        for step in (1, 2, 3, 4):
+        for step in (1, 2, 3):
             self.t.host_action("step", {"step": step})
         self.t.host_action("phase", {"phase": "revealed"})
         return self.t.player_state(self.anna)["results"]
@@ -52,12 +52,10 @@ class TastingTest(unittest.TestCase):
         state = self.t.player_state(self.anna)
         self.assertNotIn("results", state)
         self.assertEqual(state["reveal"], {
-            "total": 3, "guessers": None,
+            "total": 3,
             "beers": [{"glass": 1, "name": "Pils", "tips": [
                 {"name": "Anna", "guess": "Pils", "hit": True}, {"name": "Ben", "guess": None, "hit": False}]}]})
-        for step in (2, 3):
-            self.t.host_action("step", {"step": step})
-        self.assertIsNone(self.t.player_state(self.anna)["reveal"]["guessers"])
+        self.t.host_action("step", {"step": 2})
         with self.assertRaises(ApiError):
             self.t.host_action("phase", {"phase": "revealed"})
 

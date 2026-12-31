@@ -1,4 +1,6 @@
-let token = localStorage.getItem('token') || '';
+const tv = location.pathname === '/tv'; // reine Anzeige, zählt nicht als Mitspieler
+let invite = null;      // Link und QR-Code, nur für die TV-Anzeige
+let token = tv ? '' : localStorage.getItem('token') || '';
 let state = null;
 let me = null;          // eigene Eingaben; lokal führend, solange ungespeichert
 let tab = 'guess';
@@ -27,6 +29,7 @@ async function sync() {
       }
       saved = upTo;
     }
+    if (tv && !invite) invite = await api('/api/invite');
     const next = await api('/api/state', { headers: { 'X-Token': token } });
     takeTimer(next.timer);
     // Neues Glas gestartet: alle springen dorthin
@@ -68,8 +71,10 @@ function changed(redraw = true) {
 
 function render() {
   drawn = JSON.stringify([state, me]);
+  app.dataset.view = state.phase;
   if (state.phase === 'revealed') draw(resultsView());
   else if (state.phase === 'revealing') draw(revealView());
+  else if (tv) draw(state.phase === 'setup' ? tvLobbyView() : tvTastingView());
   else if (!me) draw(joinView());
   else if (state.phase === 'setup') draw(lobbyView());
   else draw(tab === 'guess' ? guessView() : rankView());
@@ -93,6 +98,25 @@ const lobbyView = () => `
     <h1>Hallo ${esc(me.name)}!</h1>
     <p>Gleich geht es los. Sobald die Spielleitung startet, siehst du hier das erste Glas.</p>
     <p class="chips">${state.players.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</p>
+  </div>`;
+
+const inviteView = () => `
+  <section class="card invite">
+    <div class="qr" role="img" aria-label="QR-Code zum Mitspielen">${invite.qr}</div>
+    <div><h2>Mitspielen</h2><p>${esc(invite.url)}</p>
+      <p class="chips">${state.players.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</p></div>
+  </section>`;
+
+const tvLobbyView = () => `
+  <header><h1>Bier-Tasting</h1><p class="muted">Code scannen, Namen eingeben, gleich geht es los.</p></header>
+  ${inviteView()}`;
+
+const tvTastingView = () => `
+  <section class="card now">${glass(state.timer.glass || '?')}${timerView()}</section>
+  <div class="side">
+    <section class="card"><h2>Diese Biere sind dabei</h2>
+      <ul class="results">${state.beers.map((b) => `<li><strong>${esc(b.name)}</strong></li>`).join('')}</ul></section>
+    ${inviteView()}
   </div>`;
 
 function header() {
@@ -171,22 +195,10 @@ const guessersCard = (guessers, n) => `
     </section>`;
 
 function revealView() {
-  const { total, beers, guessers } = state.reveal;
+  const { total, beers } = state.reveal;
   if (!beers.length) {
     return `<div class="center">${glass('?', 0.9)}<h1>Die Auflösung beginnt</h1>
       <p>Glas für Glas erfahrt ihr, welches Bier drin war.</p></div>`;
-  }
-  const revealed = (list) => `<section class="card"><h2>${guessers ? 'Das war in den Gläsern' : 'Schon aufgedeckt'}</h2>
-    <ol class="results">${list.map((x) => `
-      <li><b class="place">${x.glass}</b><div><strong>${esc(x.name)}</strong></div></li>`).join('')}</ol></section>`;
-  if (guessers) {
-    const best = guessers.filter((p) => p.place === 1 && p.correct);
-    return `
-    <header class="winner reveal">
-      <p>${best.length > 1 ? 'Die besten Biernasen' : 'Die beste Biernase'}</p>
-      <h1>${best.length ? best.map((p) => esc(p.name)).join(' & ') : 'Niemand lag richtig'}</h1>
-    </header>
-    ${guessersCard(guessers, total)}${revealed(beers)}`;
   }
   const b = beers[beers.length - 1];
   return `
@@ -197,7 +209,9 @@ function revealView() {
     <h1>${esc(b.name)}</h1>
   </header>
   ${boardCard(beers)}
-  ${beers.length > 1 ? revealed(beers.slice(0, -1)) : ''}`;
+  ${beers.length > 1 ? `<section class="card"><h2>Schon aufgedeckt</h2>
+    <ol class="results">${beers.slice(0, -1).map((x) => `
+      <li><b class="place">${x.glass}</b><div><strong>${esc(x.name)}</strong></div></li>`).join('')}</ol></section>` : ''}`;
 }
 
 // Zwischenstand beim Raten nach den übergebenen Bieren
@@ -214,9 +228,9 @@ function boardCard(beers) {
   const { tips } = beers[beers.length - 1];
   const players = tips.map((t) => t.name);
   const before = standings(beers.slice(0, -1), players);
-  return `<section class="card">
+  return `<section class="card standings">
     <h2>Tipps und Zwischenstand</h2>
-    <ol class="board">${standings(beers, players).map((row) => {
+    <ol class="board" style="--rows:${players.length}">${standings(beers, players).map((row) => {
       const tip = tips.find((t) => t.name === row.name);
       const from = before.findIndex((r) => r.name === row.name);
       const old = before[from];
@@ -356,6 +370,13 @@ app.addEventListener('submit', async (event) => {
   }
 });
 
+if (tv) {
+  document.documentElement.classList.add('tv');
+  // Bildschirm wach halten, wo der Browser das kann
+  const stayAwake = () => navigator.wakeLock && !document.hidden && navigator.wakeLock.request('screen').catch(() => {});
+  stayAwake();
+  document.addEventListener('visibilitychange', stayAwake);
+}
 sync();
 setInterval(sync, 2500);
 document.addEventListener('visibilitychange', () => document.hidden || sync());

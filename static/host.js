@@ -29,7 +29,7 @@ async function load() {
   if (!pin) return draw(pinView());
   const started = version;
   try {
-    if (!invite) invite = await api('/api/host/invite', { headers: headers() });
+    if (!invite) invite = await api('/api/invite');
     const next = await api('/api/host', { headers: headers() });
     setStatus('');
     if (started === version) accept(next);
@@ -73,7 +73,8 @@ const pinView = (error = '') => `
 const inviteCard = () => `
   <section class="card invite">
     <div class="qr" role="img" aria-label="QR-Code zum Mitspielen">${invite.qr}</div>
-    <div><h2>Einladen</h2><p>Code scannen oder im Browser öffnen:</p><p><strong>${esc(invite.url)}</strong></p></div>
+    <div><h2>Einladen</h2><p>Code scannen oder im Browser öffnen:</p><p><strong>${esc(invite.url)}</strong></p>
+    <p>Anzeige für den Fernseher:</p><p><strong>${esc(invite.url)}tv</strong></p></div>
   </section>`;
 
 function playersCard() {
@@ -124,17 +125,14 @@ function timerCard() {
 }
 
 function revealCard() {
-  const { total, beers, guessers } = state.reveal;
+  const { total, beers } = state.reveal;
   const last = beers[beers.length - 1];
   const step = beers.length + 1;
-  const title = guessers ? 'Die Ratewertung ist zu sehen'
-    : last ? `Glas ${last.glass}: ${esc(last.name)}` : 'Alle schauen aufs Handy? Dann los.';
-  const next = step > total ? 'Beste Biernasen zeigen' : `Glas ${step} aufdecken`;
   return `<section class="card">
     <p class="muted">${beers.length} von ${total} Bieren aufgedeckt</p>
-    <h2>${title}</h2>
-    ${guessers ? '<button class="primary" id="final" data-final>Lieblingsbiere zeigen</button>'
-      : `<button class="primary" id="step" data-step="${step}">${next}</button>`}
+    <h2>${last ? `Glas ${last.glass}: ${esc(last.name)}` : 'Alle schauen aufs Handy? Dann los.'}</h2>
+    ${step > total ? '<button class="primary" id="final" data-final>Lieblingsbiere zeigen</button>'
+      : `<button class="primary" id="step" data-step="${step}">Glas ${step} aufdecken</button>`}
     <button class="secondary" id="hide" data-hide>Lösung korrigieren</button>
   </section>`;
 }
