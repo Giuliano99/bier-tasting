@@ -43,10 +43,10 @@ Alle Handys müssen im selben WLAN sein wie der Pi. In Gastnetzen dürfen sich G
 ## Im Internet über Cloudflare
 
 ```sh
-sudo bash deploy/setup-tunnel.sh   # Tunnel für bier.gg-apps.de und bier2.gg-apps.de
+sudo bash deploy/setup-tunnel.sh   # Tunnel für bier.gg-apps.de und prost.gg-apps.de
 ```
 
-Das Skript braucht Docker und ein Cloudflare-Zertifikat für die Domain. Der Tunnel leitet `bier` auf Port 8080 und `bier2` auf Port 8081 des Pi. Wer die Adresse kennt, kann mitspielen; die Spielleitung ist durch die PIN geschützt, nach 10 falschen Versuchen wird die Adresse für 15 Minuten gesperrt. Der QR-Code zeigt immer die Adresse, über die die Spielleitung die Seite geöffnet hat.
+Das Skript braucht Docker und ein Cloudflare-Zertifikat für die Domain. Der Tunnel leitet `bier` auf Port 8080 und `prost` (früher `bier2`) auf Port 8081 des Pi. Wer die Adresse kennt, kann mitspielen; die Spielleitung ist durch die PIN geschützt, nach 10 falschen Versuchen wird die Adresse für 15 Minuten gesperrt. Der QR-Code zeigt immer die Adresse, über die die Spielleitung die Seite geöffnet hat.
 
 Den Tunnel abschalten: `docker compose -f /srv/bier-tasting/compose.yaml down`
 

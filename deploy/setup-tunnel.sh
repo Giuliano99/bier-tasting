@@ -3,8 +3,8 @@
 #   sudo bash deploy/setup-tunnel.sh
 set -euo pipefail
 
-# Adresse=Port je Tasting
-sites=(bier.gg-apps.de=8080 bier2.gg-apps.de=8081)
+# Adresse=Port je Tasting; bier2 ist die alte Adresse des zweiten Tastings
+sites=(bier.gg-apps.de=8080 prost.gg-apps.de=8081 bier2.gg-apps.de=8081)
 tunnel_name="bier-tasting"
 root="/srv/bier-tasting"
 cf_dir="$root/cloudflared"
