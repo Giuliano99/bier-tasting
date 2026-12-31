@@ -35,6 +35,7 @@ MAX_BEERS = 12
 MAX_PLAYERS = 40
 MINUTES_PER_BEER = 10
 BEER_COUNT = 6  # so viele Felder stehen beim Vorbereiten bereit
+HOUSES = ("Gryffindor", "Hufflepuff", "Ravenclaw", "Slytherin")
 PIN_ATTEMPTS = 10       # so viele falsche PINs pro Adresse ...
 PIN_BLOCK_SECONDS = 900  # ... innerhalb dieser Zeit, danach ist so lange gesperrt
 
@@ -60,7 +61,8 @@ def with_places(rows, key):
 class Tasting:
     """Kompletter Spielstand; jede Änderung wird sofort auf die Platte geschrieben."""
 
-    def __init__(self, path, pin=None, glass_seconds=MINUTES_PER_BEER * 60, beer_count=BEER_COUNT):
+    def __init__(self, path, pin=None, glass_seconds=MINUTES_PER_BEER * 60, beer_count=BEER_COUNT, teams=False):
+        self.teams = teams  # Hauswertung mit gemeinsamen Tipps
         self.beer_count = beer_count
         self.glass_seconds = glass_seconds
         self.path = Path(path)
@@ -79,6 +81,7 @@ class Tasting:
         # step: wie viele Biere in der Phase "revealing" schon aufgedeckt sind
         # timer: glass 0 = noch nicht gestartet; ends = Endzeitpunkt, bei Pause None und left = Restzeit
         return {"phase": "setup", "step": 0, "beers": [], "solution": {}, "players": {},
+                "house_guesses": {},  # Haus -> gemeinsame Tipps
                 "timer": {"glass": 0, "ends": None, "left": 0}}
 
     def save(self):
@@ -116,6 +119,20 @@ class Tasting:
                 result[str(glass)] = beer
         return result
 
+    def members(self, house):
+        return [p for p in self.data["players"].values() if p.get("house") == house]
+
+    def active_houses(self):
+        return [h for h in HOUSES if self.members(h)] if self.teams else []
+
+    def house_guesses(self, house):
+        return self.data["house_guesses"].get(house, {})
+
+    def can_choose_house(self, player):
+        """Wechseln geht nur vor dem ersten Glas, sonst sähe man die Tipps zweier Häuser."""
+        d = self.data
+        return d["phase"] == "setup" or d["phase"] == "tasting" and (not player.get("house") or not d["timer"]["glass"])
+
     def clean_ranking(self, value):
         valid = self.glasses()
         result = []
@@ -150,7 +167,13 @@ class Tasting:
             "correct": sum(p["guesses"].get(str(g)) == d["solution"][str(g)] for g in glasses),
         } for p in players]
         guessers.sort(key=lambda p: (-p["correct"], p["name"].lower()))
+        houses = [{
+            "name": h,
+            "correct": sum(self.house_guesses(h).get(str(g)) == d["solution"][str(g)] for g in glasses),
+        } for h in self.active_houses()]
+        houses.sort(key=lambda h: (-h["correct"], h["name"]))
         return {
+            "houses": with_places(houses, "correct"),
             "beers": with_places(beers, "average"),
             "guessers": with_places(guessers, "correct"),
             "rankings": len(rankings),
@@ -172,6 +195,11 @@ class Tasting:
                     "guess": names.get(p["guesses"].get(str(b["glass"]))),
                     "hit": p["name"] in b["recognized_by"],
                 } for p in self.data["players"].values()],
+                "houses": [{
+                    "name": h,
+                    "guess": names.get(self.house_guesses(h).get(str(b["glass"]))),
+                    "hit": names.get(self.house_guesses(h).get(str(b["glass"]))) == b["name"],
+                } for h in self.active_houses()],
             } for b in beers],
         }
 
@@ -189,6 +217,18 @@ class Tasting:
             "players": [p["name"] for p in d["players"].values()],
             "me": None if me is None else {k: me[k] for k in ("name", "guesses", "ranking", "notes")},
         }
+        if self.teams:
+            state["houses"] = {p["name"]: p.get("house") for p in d["players"].values()}
+            if me is not None:
+                house = me.get("house")
+                state["house"] = {
+                    "name": house,
+                    "can_choose": self.can_choose_house(me),
+                    "guesses": self.house_guesses(house),
+                    # Wer im Haus hat für welches Glas noch keinen eigenen Tipp?
+                    "waiting": {str(g): [p["name"] for p in self.members(house) if str(g) not in p["guesses"]]
+                                for g in self.glasses()} if house else {},
+                }
         if d["phase"] == "revealed":
             state["results"] = self.results()
         elif d["phase"] == "revealing":
@@ -210,6 +250,34 @@ class Tasting:
         self.save()
         return {"token": token}
 
+    def choose_house(self, token, body):
+        me = self.data["players"].get(token)
+        if me is None or not self.teams:
+            raise ApiError(401, "Du bist nicht angemeldet.")
+        if body.get("house") not in HOUSES:
+            raise ApiError(400, "Dieses Haus gibt es nicht.")
+        if not self.can_choose_house(me):
+            raise ApiError(409, "Dein Haus lässt sich jetzt nicht mehr wechseln.")
+        me["house"] = body["house"]
+        self.save()
+        return {"ok": True}
+
+    def update_house_guess(self, token, body):
+        """Ändert den gemeinsamen Tipp für ein Glas; beer None nimmt ihn zurück."""
+        me = self.data["players"].get(token)
+        if me is None or not self.teams or not me.get("house"):
+            raise ApiError(401, "Du bist in keinem Haus.")
+        self.require_phase("tasting")
+        glass, beer = str(body.get("glass")), body.get("beer")
+        if glass not in me["guesses"]:
+            raise ApiError(409, "Gib erst deinen eigenen Tipp ab.")
+        guesses = {g: b for g, b in self.house_guesses(me["house"]).items() if b != beer and g != glass}
+        if beer is not None:
+            guesses[glass] = beer
+        self.data["house_guesses"][me["house"]] = self.clean_mapping(guesses)
+        self.save()
+        return {"ok": True}
+
     def update_me(self, token, body):
         me = self.data["players"].get(token)
         if me is None:
@@ -230,6 +298,8 @@ class Tasting:
     def host_state(self):
         d = self.data
         return {
+            "houses": [{"name": h, "guessed": len(self.house_guesses(h))}
+                       for h in self.active_houses()] if self.teams else None,
             "phase": d["phase"],
             "version": VERSION,
             "timer": self.timer_state(),
@@ -238,7 +308,7 @@ class Tasting:
             "solution": d["solution"],
             "reveal": self.reveal() if d["phase"] == "revealing" else None,
             "players": [{
-                "id": p["id"], "name": p["name"],
+                "id": p["id"], "name": p["name"], "house": p.get("house"),
                 "guessed": len(p["guesses"]), "ranked": len(p["ranking"]),
             } for p in d["players"].values()],
         }
@@ -269,6 +339,8 @@ class Tasting:
                 if d["phase"] == "setup":  # Biere könnten geändert worden sein
                     d["timer"]["glass"] = min(d["timer"]["glass"], len(d["beers"]))
                     d["solution"] = self.clean_mapping(d["solution"])
+                    for house, guesses in d["house_guesses"].items():
+                        d["house_guesses"][house] = self.clean_mapping(guesses)
                     for p in d["players"].values():
                         p["guesses"] = self.clean_mapping(p["guesses"])
                         p["ranking"] = self.clean_ranking(p["ranking"])
@@ -427,10 +499,12 @@ def make_handler(tasting):
                 body = self.body()
                 with tasting.lock:
                     return tasting.join(body)
-            elif (method, path) == ("POST", "/api/me"):
+            elif method == "POST" and path in ("/api/me", "/api/house", "/api/house-guess"):
+                action = {"/api/me": tasting.update_me, "/api/house": tasting.choose_house,
+                          "/api/house-guess": tasting.update_house_guess}[path]
                 body = self.body()
                 with tasting.lock:
-                    return tasting.update_me(token, body)
+                    return action(token, body)
             raise ApiError(404, "Nicht gefunden.")
 
         def handle_request(self, method):
@@ -470,7 +544,7 @@ def main():
     data_file = os.environ.get("DATA_FILE", str(ROOT / "data" / "tasting.json"))
     minutes = float(os.environ.get("MINUTES_PER_BEER", MINUTES_PER_BEER))
     tasting = Tasting(data_file, os.environ.get("HOST_PIN"), minutes * 60,
-                      int(os.environ.get("BEER_COUNT", BEER_COUNT)))
+                      int(os.environ.get("BEER_COUNT", BEER_COUNT)), os.environ.get("TEAMS") == "1")
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(tasting))
     url = join_url("localhost:%d" % port)
     print("Mitspielen:    %s" % url)

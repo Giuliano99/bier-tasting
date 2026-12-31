@@ -8,6 +8,8 @@ let current = 1;        // gerade gezeigtes Glas
 let edits = 0;          // zählt lokale Änderungen
 let saved = 0;          // bis zu welcher Änderung gespeichert ist
 let busy = false;
+let houseOps = [];      // Haus-Tipps, die noch zum Server müssen
+let choosing = false;   // Haus wird gerade gewechselt
 let drawn = '';
 
 const beerName = (id) => (state.beers.find((b) => b.id === id) || {}).name;
@@ -29,6 +31,14 @@ async function sync() {
       }
       saved = upTo;
     }
+    while (houseOps.length && saved === edits) {
+      try {
+        await api('/api/house-guess', { body: houseOps[0], headers: { 'X-Token': token } });
+      } catch (err) {
+        if (!err.status) throw err;
+      }
+      houseOps.shift();
+    }
     if (tv && !invite) invite = await api('/api/invite');
     const next = await api('/api/state', { headers: { 'X-Token': token } });
     takeTimer(next.timer);
@@ -39,10 +49,12 @@ async function sync() {
       tab = 'guess';
     }
     const phaseChanged = !state || glassStarted || state.phase !== next.phase || !state.me !== !next.me
+      || Boolean(state.house && state.house.name) !== Boolean(next.house && next.house.name)
       || (next.reveal && JSON.stringify(next.reveal) !== JSON.stringify(state.reveal));
     const newBeer = state && next.reveal
       && next.reveal.beers.length > (state.reveal ? state.reveal.beers.length : 0);
     state = next;
+    houseOps.forEach(applyHouseOp);
     if (saved === edits) reloadIfOutdated(next.version);
     if (saved === edits) me = next.me; // sonst gingen neuere Eingaben verloren
     if (state.beers.length && current > state.beers.length) current = 1;
@@ -51,7 +63,7 @@ async function sync() {
     if (phaseChanged || (signature !== drawn && !isTyping())) {
       if (phaseChanged) scrollTo(0, 0);
       render();
-      if (newBeer) animateBoard();
+      if (newBeer) animateBoards();
     }
   } catch (err) {
     setStatus(err.message);
@@ -59,7 +71,15 @@ async function sync() {
   } finally {
     busy = false;
   }
-  if (saved < edits && $('#status').hidden) sync();
+  if ((saved < edits || houseOps.length) && $('#status').hidden) sync();
+}
+
+function applyHouseOp({ glass: g, beer }) {
+  if (!state.house) return;
+  const { guesses } = state.house;
+  for (const other of Object.keys(guesses)) if (guesses[other] === beer) delete guesses[other];
+  if (beer) guesses[g] = beer;
+  else delete guesses[g];
 }
 
 function changed(redraw = true) {
@@ -73,14 +93,38 @@ function changed(redraw = true) {
 function render() {
   drawn = JSON.stringify([state, me]);
   app.dataset.view = state.phase;
+  app.classList.toggle('with-houses', Boolean(state.houses && Object.values(state.houses).some(Boolean)));
   if (state.phase === 'revealed') draw(resultsView());
   else if (state.phase === 'revealing') draw(revealView());
   else if (tv) draw(state.phase === 'setup' ? tvLobbyView() : tvTastingView());
   else if (!me) draw(joinView());
+  else if (state.house && (!state.house.name || (choosing && state.house.can_choose))) draw(houseView());
   else if (state.phase === 'setup') draw(lobbyView());
   else draw(tab === 'guess' ? guessView() : rankView());
   tick();
 }
+
+const HOUSES = ['Gryffindor', 'Hufflepuff', 'Ravenclaw', 'Slytherin'];
+
+const chips = () => `<p class="chips">${state.players.map((n) => {
+  const house = state.houses && state.houses[n];
+  return `<span class="chip ${house ? `house ${house}` : ''}">${esc(n)}</span>`;
+}).join('')}</p>`;
+
+const houseView = () => `
+  <div class="center">
+    <h1>In welches Haus gehörst du?</h1>
+    <p>Mit deinem Haus einigst du dich bei jedem Glas auf einen gemeinsamen Tipp.</p>
+    <div class="houses">${HOUSES.map((h) => {
+      const names = Object.keys(state.houses).filter((n) => state.houses[n] === h);
+      return `<button id="house-${h}" class="house ${h}" data-house="${h}"><strong>${h}</strong>
+        <span>${names.length ? names.map(esc).join(', ') : 'Noch niemand'}</span></button>`;
+    }).join('')}</div>
+    <p class="error" id="error" role="alert"></p>
+  </div>`;
+
+const switchHouse = () => (state.house && state.house.can_choose
+  ? '<button class="secondary" id="switch" data-switch>Haus wechseln</button>' : '');
 
 const joinView = () => `
   <form class="center" data-form="join">
@@ -98,14 +142,15 @@ const lobbyView = () => `
     ${glass('', 0.5)}
     <h1>Hallo ${esc(me.name)}!</h1>
     <p>Gleich geht es los. Sobald die Spielleitung startet, siehst du hier das erste Glas.</p>
-    <p class="chips">${state.players.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</p>
+    ${state.house ? `<p>Du spielst für <span class="chip house ${state.house.name}">${state.house.name}</span></p>` : ''}
+    ${chips()}${switchHouse()}
   </div>`;
 
 const inviteView = () => `
   <section class="card invite">
     <div class="qr" role="img" aria-label="QR-Code zum Mitspielen">${invite.qr}</div>
     <div><h2>Mitspielen</h2><p>${esc(invite.url)}</p>
-      <p class="chips">${state.players.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</p></div>
+      ${chips()}</div>
   </section>`;
 
 const tvLobbyView = () => `
@@ -123,7 +168,8 @@ const tvTastingView = () => `
 function header() {
   const n = state.beers.length;
   const guessed = Object.keys(me.guesses).length;
-  const done = guessed === n && me.ranking.length === n;
+  const done = guessed === n && me.ranking.length === n
+    && (!state.house || Object.keys(state.house.guesses).length === n);
   return `${timerView()}
   <header class="top">
     <h1>${tab === 'guess' ? 'Welches Bier ist es?' : 'Deine Rangliste'}</h1>
@@ -140,6 +186,24 @@ function tabs() {
   return `<nav class="tabs">
     ${item('guess', 'Raten', Object.keys(me.guesses).length)}
     ${item('rank', 'Rangliste', me.ranking.length)}</nav>`;
+}
+
+// Gemeinsamer Tipp des Hauses für das gezeigte Glas
+function houseTip() {
+  if (!state.house) return '';
+  const { name, guesses, waiting } = state.house;
+  const title = `<h2><span class="chip house ${name}">${name}</span> Euer Tipp</h2>`;
+  if (!me.guesses[current]) {
+    return `<div class="team">${title}<p class="muted">Gib erst deinen eigenen Tipp ab, dann einigt ihr euch im Haus.</p></div>`;
+  }
+  const open = (waiting[current] || []).filter((n) => n !== me.name);
+  return `<div class="team">${title}
+    <p class="muted">${open.length ? `Noch ohne eigenen Tipp: ${open.map(esc).join(', ')}` : 'Einigt euch auf ein Bier. Einer tippt es für alle an.'}</p>
+    <div class="options compact">${state.beers.map((b) => {
+      const g = glasses().find((x) => guesses[x] === b.id);
+      return `<button id="team-${b.id}" data-team="${b.id}" aria-pressed="${g === current}">
+        <span>${esc(b.name)}</span>${g && g !== current ? `<small>Glas ${g}</small>` : ''}</button>`;
+    }).join('')}</div></div>`;
 }
 
 function guessView() {
@@ -160,8 +224,9 @@ function guessView() {
     }).join('')}</div>
     <label for="note">Notiz für dich</label>
     <textarea id="note" rows="2" maxlength="300" placeholder="malzig, leicht süß">${esc(me.notes[current] || '')}</textarea>
+    ${houseTip()}
     <button class="primary" id="next" data-next>${last ? 'Weiter zur Rangliste' : `Weiter zu Glas ${current + 1}`}</button>
-  </section>${tabs()}`;
+  </section>${switchHouse()}${tabs()}`;
 }
 
 function rankView() {
@@ -209,34 +274,36 @@ function revealView() {
     <p>In Glas ${b.glass} war</p>
     <h1>${esc(b.name)}</h1>
   </header>
-  ${boardCard(beers)}
-  ${beers.length > 1 ? `<section class="card"><h2>Schon aufgedeckt</h2>
+  ${boardCard('Tipps und Zwischenstand', beers, 'tips', me && me.name)}
+  ${(b.houses || []).length ? boardCard('Hauspokal', beers, 'houses', state.house && state.house.name) : ''}
+  ${beers.length > 1 ? `<section class="card earlier"><h2>Schon aufgedeckt</h2>
     <ol class="results">${beers.slice(0, -1).map((x) => `
       <li><b class="place">${x.glass}</b><div><strong>${esc(x.name)}</strong></div></li>`).join('')}</ol></section>` : ''}`;
 }
 
 // Zwischenstand beim Raten nach den übergebenen Bieren
-function standings(beers, players) {
+function standings(beers, players, key) {
   const rows = players.map((name) => ({
-    name, points: beers.filter((b) => b.tips.some((t) => t.name === name && t.hit)).length,
+    name, points: beers.filter((b) => b[key].some((t) => t.name === name && t.hit)).length,
   }));
   rows.sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'de'));
   for (const row of rows) row.place = 1 + rows.filter((r) => r.points > row.points).length;
   return rows;
 }
 
-function boardCard(beers) {
-  const { tips } = beers[beers.length - 1];
+// key: 'tips' für die Einzelwertung, 'houses' für die Häuser
+function boardCard(title, beers, key, mine) {
+  const tips = beers[beers.length - 1][key];
   const players = tips.map((t) => t.name);
-  const before = standings(beers.slice(0, -1), players);
-  return `<section class="card standings">
-    <h2>Tipps und Zwischenstand</h2>
-    <ol class="board" style="--rows:${players.length}">${standings(beers, players).map((row) => {
+  const before = standings(beers.slice(0, -1), players, key);
+  return `<section class="card standings ${key}">
+    <h2>${title}</h2>
+    <ol class="board" style="--rows:${players.length}">${standings(beers, players, key).map((row) => {
       const tip = tips.find((t) => t.name === row.name);
       const from = before.findIndex((r) => r.name === row.name);
       const old = before[from];
       const moved = beers.length > 1 ? old.place - row.place : 0;
-      return `<li class="${tip.hit ? 'hit' : 'miss'} ${me && me.name === row.name ? 'mine' : ''}"
+      return `<li class="${tip.hit ? 'hit' : 'miss'} ${mine === row.name ? 'mine' : ''} ${key === 'houses' ? `house-row ${row.name}` : ''}"
           data-from="${from}" data-old-place="${old.place}" data-old-points="${old.points}">
         <b class="place">${row.place}</b>
         <div><strong>${esc(row.name)}</strong>
@@ -249,8 +316,10 @@ function boardCard(beers) {
 
 // Gezeichnet ist schon der Endstand. Die Animation stellt den alten Stand her und läuft dann hin:
 // Tipps erscheinen einzeln, werden gewertet, danach rutschen die Zeilen auf ihre neuen Plätze.
-function animateBoard() {
-  const rows = [...document.querySelectorAll('.board li')];
+const animateBoards = () => document.querySelectorAll('.board').forEach(animateBoard);
+
+function animateBoard(board) {
+  const rows = [...board.children];
   if (!rows.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const tops = rows.map((row) => row.offsetTop);
   const judge = 1300 + rows.length * 250;
@@ -302,6 +371,12 @@ function resultsView() {
       </li>`).join('')}</ol>
   </section>
   ${guessersCard(r.guessers, n)}
+  ${(r.houses || []).length ? `<section class="card">
+    <h2>Hauspokal</h2>
+    <ol class="results">${r.houses.map((h) => `
+      <li><b class="place">${h.place}</b>
+        <div class="line"><span class="chip house ${h.name}">${h.name}</span><span>${h.correct} von ${n} richtig</span></div></li>`).join('')}</ol>
+  </section>` : ''}
   ${me ? `<section class="card">
     <h2>Deine Tipps</h2>
     <ol class="results">${Object.keys(r.solution).map((g) => {
@@ -320,7 +395,23 @@ app.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
   const d = button.dataset;
-  if (d.tab) {
+  if (d.house) {
+    if (!state.house.can_choose) return;
+    api('/api/house', { body: { house: d.house }, headers: { 'X-Token': token } })
+      .then(() => { choosing = false; })
+      .catch((err) => { $('#error').textContent = err.message; })
+      .then(sync);
+  } else if ('switch' in d) {
+    choosing = true;
+    render();
+    scrollTo(0, 0);
+  } else if (d.team) {
+    const op = { glass: current, beer: state.house.guesses[current] === d.team ? null : d.team };
+    houseOps.push(op);
+    applyHouseOp(op);
+    render();
+    sync();
+  } else if (d.tab) {
     tab = d.tab;
     render();
     scrollTo(0, 0);

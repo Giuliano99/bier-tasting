@@ -53,7 +53,7 @@ class TastingTest(unittest.TestCase):
         self.assertNotIn("results", state)
         self.assertEqual(state["reveal"], {
             "total": 3,
-            "beers": [{"glass": 1, "name": "Pils", "tips": [
+            "beers": [{"glass": 1, "name": "Pils", "houses": [], "tips": [
                 {"name": "Anna", "guess": "Pils", "hit": True}, {"name": "Ben", "guess": None, "hit": False}]}]})
         self.t.host_action("step", {"step": 2})
         with self.assertRaises(ApiError):
@@ -110,6 +110,45 @@ class TastingTest(unittest.TestCase):
     def test_survives_restart(self):
         self.t.update_me(self.anna, {"ranking": [2]})
         self.assertEqual(Tasting(self.path).player_state(self.anna)["me"]["ranking"], [2])
+
+
+class HouseTest(TastingTest):
+    """Alle Regeln der Einzelwertung gelten auch mit Häusern, dazu kommen die Haus-Tipps."""
+
+    def setUp(self):
+        super().setUp()
+        self.t.teams = True
+
+    def test_nothing_leaks_before_reveal(self):
+        self.t.choose_house(self.anna, {"house": "Gryffindor"})
+        self.t.choose_house(self.ben, {"house": "Slytherin"})
+        self.t.update_me(self.anna, {"guesses": {"1": "pppp"}})
+        self.t.update_house_guess(self.anna, {"glass": 1, "beer": "pppp"})
+        self.assertEqual(self.t.player_state(self.ben)["house"]["guesses"], {})
+        self.assertNotIn("house", self.t.player_state(""))
+
+    def test_house_tips(self):
+        for token in (self.anna, self.ben):
+            self.t.choose_house(token, {"house": "Ravenclaw"})
+        with self.assertRaises(ApiError):  # erst der eigene Tipp
+            self.t.update_house_guess(self.anna, {"glass": 1, "beer": "pppp"})
+        self.t.update_me(self.anna, {"guesses": {"1": "aaaa", "2": "pppp"}})
+        self.t.update_house_guess(self.anna, {"glass": 2, "beer": "pppp"})
+        self.t.update_house_guess(self.anna, {"glass": 1, "beer": "pppp"})  # wandert zu Glas 1
+        house = self.t.player_state(self.ben)["house"]
+        self.assertEqual((house["guesses"], house["waiting"]["1"]), ({"1": "pppp"}, ["Ben"]))
+        self.assertEqual(self.reveal_houses(), [{"name": "Ravenclaw", "correct": 1, "place": 1}])
+
+    def reveal_houses(self):
+        return self.reveal()["houses"]
+
+    def test_house_is_fixed_after_first_glass(self):
+        self.t.choose_house(self.anna, {"house": "Ravenclaw"})
+        self.t.choose_house(self.anna, {"house": "Slytherin"})
+        self.t.host_action("timer", {"command": "start", "glass": 1})
+        with self.assertRaises(ApiError):
+            self.t.choose_house(self.anna, {"house": "Ravenclaw"})
+        self.t.choose_house(self.ben, {"house": "Ravenclaw"})  # Nachzügler dürfen noch wählen
 
 
 class PublicAccessTest(unittest.TestCase):

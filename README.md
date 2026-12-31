@@ -50,6 +50,10 @@ Das Skript braucht Docker und ein Cloudflare-Zertifikat für die Domain. Der Tun
 
 Den Tunnel abschalten: `docker compose -f /srv/bier-tasting/compose.yaml down`
 
+## Hauswertung
+
+Mit `TEAMS=1` wählt jeder eines der vier Harry-Potter-Häuser. Nach dem eigenen Tipp einigt sich das Haus pro Glas auf einen gemeinsamen Tipp, den alle im Haus sehen und ändern können. Lieblingsbiere gibt es nur in der Einzelwertung.
+
 ## Einstellungen
 
 | Umgebungsvariable | Standard | Bedeutung |
@@ -58,6 +62,7 @@ Den Tunnel abschalten: `docker compose -f /srv/bier-tasting/compose.yaml down`
 | `HOST_PIN` | zufällig | PIN der Spielleitung |
 | `MINUTES_PER_BEER` | `10` | Minuten pro Bier |
 | `BEER_COUNT` | `6` | Vorbereitete Bierfelder, mehr oder weniger Biere sind möglich |
+| `TEAMS` | aus | `1` schaltet die Hauswertung mit gemeinsamen Tipps ein |
 | `DATA_FILE` | `data/tasting.json` | Spielstand, übersteht Neustarts |
 
 ## Tests

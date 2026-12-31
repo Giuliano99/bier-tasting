@@ -198,3 +198,30 @@ main > .timer .bar { background: var(--raised); }
 .tv [data-view=revealing] .center { grid-column: 1 / -1; align-items: center; text-align: center; min-height: 0; }
 .tv .center .glass { width: 10rem; }
 .tv .board .moved { width: 2.6rem; text-align: right; }
+
+/* Häuser */
+.house { color: #fff; }
+.Gryffindor { --house: #a3273a; }
+.Hufflepuff { --house: #efc445; }
+.Ravenclaw { --house: #2f62ad; }
+.Slytherin { --house: #1f7f4c; }
+.house { background: var(--house); }
+.house.Hufflepuff { color: var(--ink); }
+.houses:not(.standings) { display: grid; gap: 10px; }
+button.house { min-height: 76px; padding: 12px 18px; border-radius: 16px; text-align: left; }
+button.house strong { display: block; font-size: 1.25rem; }
+.house-row { box-shadow: inset 6px 0 var(--house); }
+.board .house-row { padding-left: 14px; }
+.board .house-row.mine { box-shadow: inset 6px 0 var(--house), inset 0 0 0 2px var(--beer); }
+.line .chip { padding: 2px 11px; font-size: .9rem; }
+strong .chip { font-weight: 400; }
+.team { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.team .chip { margin-right: 4px; font-size: 1rem; }
+.compact { grid-template-columns: 1fr 1fr; }
+.compact button { padding: 9px 12px; gap: 6px; line-height: 1.25; }
+
+.tv .with-houses .reveal .glass { width: 4.4rem; }
+.tv .standings.houses { grid-column: 1; grid-row: 2; }
+.tv .with-houses .earlier { display: none; }
+.tv .house-row { padding-left: 1rem; }
+.tv .with-houses[data-view=revealed] { grid-template-columns: 1.2fr 1fr 1fr; }

@@ -85,9 +85,11 @@ function playersCard() {
   return `<section class="card" id="players">
     <h2>Mitspieler (${state.players.length})</h2>
     ${state.players.length ? `<ul class="results">${state.players.map((p) => `
-      <li><div class="line"><strong>${esc(p.name)}</strong><span>${progress(p)}</span></div>
+      <li><div class="line"><strong>${esc(p.name)}${p.house ? ` <span class="chip house ${p.house}">${p.house}</span>` : ''}</strong><span>${progress(p)}</span></div>
         <button class="icon" id="remove-${p.id}" data-remove="${p.id}" aria-label="${esc(p.name)} entfernen">×</button></li>`).join('')}</ul>`
       : '<p class="muted">Noch niemand da.</p>'}
+    ${state.houses && state.houses.length && n ? `<h2>Tipps der Häuser</h2><ul class="results">${state.houses.map((h) => `
+      <li><div class="line"><span class="chip house ${h.name}">${h.name}</span><span>${h.guessed}/${n}</span></div></li>`).join('')}</ul>` : ''}
   </section>`;
 }
 
@@ -181,6 +183,7 @@ app.addEventListener('click', async (event) => {
   } else if ('reveal' in d) {
     const n = state.beers.length;
     const open = state.players.filter((p) => p.guessed < n || p.ranked < n).map((p) => p.name);
+    if (state.houses) open.push(...state.houses.filter((h) => h.guessed < n).map((h) => h.name));
     if (confirm(`${open.length ? `Noch nicht fertig: ${open.join(', ')}.\n\n` : ''}Auflösung starten? Tipps lassen sich dann nicht mehr ändern.`)) act('phase', { phase: 'revealing' });
   } else if (d.step) {
     act('step', { step: Number(d.step) });
