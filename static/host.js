@@ -32,6 +32,7 @@ async function load() {
     if (!invite) invite = await api('/api/invite');
     const next = await api('/api/host', { headers: headers() });
     setStatus('');
+    reloadIfOutdated(next.version);
     if (started === version) accept(next);
   } catch (err) {
     if (err.status === 403) {

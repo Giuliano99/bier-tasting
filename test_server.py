@@ -87,7 +87,7 @@ class TastingTest(unittest.TestCase):
     def test_nothing_leaks_before_reveal(self):
         self.t.host_action("solution", {"solution": self.solution})
         state = self.t.player_state(self.anna)
-        self.assertEqual(set(state), {"phase", "timer", "beers", "players", "me"})
+        self.assertEqual(set(state), {"phase", "version", "timer", "beers", "players", "me"})
         self.assertEqual([b["name"] for b in state["beers"]], ["Alt", "Pils", "Zwickl"])
 
     def test_invalid_input_is_dropped(self):

@@ -43,6 +43,7 @@ async function sync() {
     const newBeer = state && next.reveal
       && next.reveal.beers.length > (state.reveal ? state.reveal.beers.length : 0);
     state = next;
+    if (saved === edits) reloadIfOutdated(next.version);
     if (saved === edits) me = next.me; // sonst gingen neuere Eingaben verloren
     if (state.beers.length && current > state.beers.length) current = 1;
     setStatus('');

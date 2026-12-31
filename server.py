@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Bier-Tasting-Server. Braucht nur Python 3.7+ und keine weiteren Pakete."""
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -24,6 +25,11 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript"),
     "/host.js": ("host.js", "text/javascript"),
 }
+# Steht in den Skript-Adressen. Cloudflare lässt Browser Skripte stundenlang zwischenspeichern,
+# mit neuer Adresse kommt ein Update trotzdem sofort an.
+VERSION = hashlib.sha256(b"".join(
+    (ROOT / "static" / name).read_bytes() for name in sorted({name for name, _ in STATIC.values()})
+)).hexdigest()[:12]
 MAX_BODY = 50000
 MAX_BEERS = 12
 MAX_PLAYERS = 40
@@ -176,6 +182,7 @@ class Tasting:
         me = d["players"].get(token)
         state = {
             "phase": d["phase"],
+            "version": VERSION,
             "timer": self.timer_state(),
             # Alphabetisch, damit die Eingabereihenfolge nichts verrät
             "beers": [] if d["phase"] == "setup" else sorted(d["beers"], key=lambda b: b["name"].lower()),
@@ -224,6 +231,7 @@ class Tasting:
         d = self.data
         return {
             "phase": d["phase"],
+            "version": VERSION,
             "timer": self.timer_state(),
             "beer_count": self.beer_count,
             "beers": d["beers"],
@@ -436,7 +444,10 @@ def make_handler(tasting):
                 return None
             if method == "GET" and path in STATIC:
                 name, mime = STATIC[path]
-                return self.send(200, (ROOT / "static" / name).read_bytes(), mime)
+                content = (ROOT / "static" / name).read_bytes()
+                if mime == "text/html":
+                    content = content.replace(b"{{version}}", VERSION.encode())
+                return self.send(200, content, mime)
             try:
                 status, result = 200, self.api(method, path)
             except ApiError as e:

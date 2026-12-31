@@ -51,6 +51,14 @@ function draw(html) {
 
 const isTyping = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
 
+// Nach einem Update lädt sich eine offene Seite neu, höchstens einmal je Version
+function reloadIfOutdated(version) {
+  if (version === document.documentElement.dataset.version || isTyping()) return;
+  if (sessionStorage.getItem('reloaded') === version) return;
+  sessionStorage.setItem('reloaded', version);
+  location.reload();
+}
+
 // --- Timer ---
 // Der Server schickt die Restzeit, gezählt wird lokal. So stören falsch gehende Handy-Uhren nicht.
 
